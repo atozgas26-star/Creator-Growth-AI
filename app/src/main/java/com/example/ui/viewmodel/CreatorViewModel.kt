@@ -263,9 +263,23 @@ class CreatorViewModel(
         }
     }
 
-    private suspend fun syncLiveYouTubeChannel(accessToken: String) {
+    fun switchConnectedChannel(channelId: String) {
+        val token = youTubeOAuth.currentAccessToken
+        if (token.isNullOrBlank()) {
+            _actionMessage.value = "Reconnect YouTube OAuth 2.0 to switch channels."
+            return
+        }
+        viewModelScope.launch {
+            syncLiveYouTubeChannel(token, preferredChannelId = channelId)
+        }
+    }
+
+    private suspend fun syncLiveYouTubeChannel(
+        accessToken: String,
+        preferredChannelId: String? = null
+    ) {
         _youTubeSyncState.value = UiState.Loading
-        youTubeRepo.fetchAuthorizedChannelData(accessToken)
+        youTubeRepo.fetchAuthorizedChannelData(accessToken, preferredChannelId)
             .onSuccess { live ->
                 _liveChannelData.value = live
                 youTubeRepo.listAuthorizedChannels(accessToken).onSuccess {

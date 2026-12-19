@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.ClipData
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.Image
@@ -38,17 +39,19 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.LocalAppStrings
+import kotlinx.coroutines.launch
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 
@@ -171,7 +174,8 @@ fun CopyableBlock(
     content: String,
     onCopied: () -> Unit = {}
 ) {
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
@@ -185,8 +189,10 @@ fun CopyableBlock(
                 Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 IconButton(
                     onClick = {
-                        clipboard.setText(AnnotatedString(content))
-                        onCopied()
+                        scope.launch {
+                            clipboard.setClipEntry(ClipEntry(ClipData.newPlainText(title, content)))
+                            onCopied()
+                        }
                     }
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = "Copy $title", modifier = Modifier.size(18.dp))
@@ -264,7 +270,8 @@ fun YouTubeConnectionBottomSheet(
     onDismiss: () -> Unit,
     onConnectOAuth: () -> Unit,
     onConnectTestChannel: () -> Unit,
-    onDisconnectRevoke: () -> Unit
+    onDisconnectRevoke: () -> Unit,
+    onSwitchChannel: (String) -> Unit = {}
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -297,9 +304,17 @@ fun YouTubeConnectionBottomSheet(
             }
 
             if (availableChannels.size > 1) {
-                Text("Authorized Channels:", style = MaterialTheme.typography.titleSmall)
-                availableChannels.forEach { (_, name) ->
-                    Text("• $name", style = MaterialTheme.typography.bodySmall)
+                Text("Switch Authorized Channel:", style = MaterialTheme.typography.titleSmall)
+                availableChannels.forEach { (id, name) ->
+                    OutlinedButton(
+                        onClick = {
+                            onDismiss()
+                            onSwitchChannel(id)
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text(name)
+                    }
                 }
             }
 

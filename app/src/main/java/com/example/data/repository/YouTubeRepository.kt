@@ -26,12 +26,18 @@ class YouTubeRepository(
      * Loads live authorized YouTube channel data using official YouTube Data API v3
      * and YouTube Analytics API v2. Never fabricates missing metrics.
      */
-    suspend fun fetchAuthorizedChannelData(accessToken: String): Result<LiveYouTubeChannelData> =
+    suspend fun fetchAuthorizedChannelData(
+        accessToken: String,
+        preferredChannelId: String? = null
+    ): Result<LiveYouTubeChannelData> =
         withContext(Dispatchers.IO) {
             try {
                 val bearer = "Bearer $accessToken"
                 val channelResp = dataApi.getMyChannels(bearerToken = bearer)
-                val channel = channelResp.items?.firstOrNull()
+                val items = channelResp.items.orEmpty()
+                val channel = (if (!preferredChannelId.isNullOrBlank()) {
+                    items.firstOrNull { it.id == preferredChannelId }
+                } else null) ?: items.firstOrNull()
                     ?: return@withContext Result.failure(IllegalStateException("No YouTube channel found on this Google account."))
 
                 val channelId = channel.id ?: return@withContext Result.failure(IllegalStateException("Channel ID missing."))

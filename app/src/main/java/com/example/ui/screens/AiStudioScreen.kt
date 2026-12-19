@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -28,6 +29,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,6 +56,9 @@ import com.example.data.model.VideoIdeasResult
 import com.example.ui.components.CopyableBlock
 import com.example.ui.components.TagChipsRow
 import com.example.ui.viewmodel.CreatorViewModel
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -216,6 +221,24 @@ private fun VideoIdeasTab(
                             Text("Thumbnail Concept: ${idea.thumbnailConcept}", style = MaterialTheme.typography.bodySmall)
                             Text("Suggested Playlist: ${idea.suggestedPlaylist}", style = MaterialTheme.typography.labelSmall)
                             TagChipsRow(idea.keywords.take(5) + idea.hashtags.take(4))
+                            OutlinedButton(
+                                onClick = {
+                                    val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                                    viewModel.addCalendarItem(
+                                        title = idea.title,
+                                        format = "LONG_FORM",
+                                        date = today,
+                                        time = "18:00",
+                                        notes = "Hook: ${idea.introHook}\nOutline: ${idea.scriptOutline}",
+                                        playlist = idea.suggestedPlaylist
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Add to Content Calendar")
+                            }
                         }
                     }
                 }
