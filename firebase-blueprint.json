@@ -1,0 +1,220 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Individual creator account profile, compliance consent, preferences, YouTube connection metadata, and AI quota tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "acceptedTerms": { "type": "boolean" },
+        "acceptedPrivacy": { "type": "boolean" },
+        "acceptedYouTubeTos": { "type": "boolean" },
+        "languageCode": { "type": "string" },
+        "darkModePreference": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "planTier": { "type": "string", "enum": ["FREE", "CREATOR_PRO", "CREATOR_PREMIUM"] },
+        "suspended": { "type": "boolean" },
+        "aiCallsToday": { "type": "integer" },
+        "aiQuotaDailyLimit": { "type": "integer" },
+        "lastAiCallDate": { "type": "string" },
+        "connectedChannelId": { "type": "string" },
+        "connectedChannelTitle": { "type": "string" },
+        "connectedChannelHandle": { "type": "string" },
+        "connectedChannelAvatarUrl": { "type": "string" },
+        "youtubeConnectionStatus": { "type": "string", "enum": ["DISCONNECTED", "OAUTH_CONNECTED", "PUBLIC_HANDLE", "TEST_SNAPSHOT"] },
+        "youtubeSyncError": { "type": "string" },
+        "notifyPublishReminders": { "type": "boolean" },
+        "notifyDailyIdeas": { "type": "boolean" },
+        "notifyWeeklyReport": { "type": "boolean" },
+        "notifyMilestones": { "type": "boolean" },
+        "notifyApiWarnings": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Must be FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Must be FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "acceptedTerms", "acceptedPrivacy", "acceptedYouTubeTos", "languageCode", "darkModePreference", "planTier", "suspended", "aiCallsToday", "aiQuotaDailyLimit", "youtubeConnectionStatus", "notifyPublishReminders", "notifyDailyIdeas", "notifyWeeklyReport", "notifyMilestones", "notifyApiWarnings", "createdAt", "updatedAt"]
+    },
+    "ChannelMetrics": {
+      "title": "ChannelMetrics",
+      "description": "Isolated per-user YouTube channel analytics and monetization tracking metrics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "channelId": { "type": "string" },
+        "channelTitle": { "type": "string" },
+        "channelHandle": { "type": "string" },
+        "subscribers": { "type": "integer" },
+        "subscriberDelta30d": { "type": "integer" },
+        "dailyViews": { "type": "integer" },
+        "weeklyViews": { "type": "integer" },
+        "monthlyViews": { "type": "integer" },
+        "totalViews": { "type": "integer" },
+        "watchHours365d": { "type": "number" },
+        "shortsViews90d": { "type": "integer" },
+        "avgRetentionPercent": { "type": "number" },
+        "longFormViews30d": { "type": "integer" },
+        "shortsPercent": { "type": "number" },
+        "monetizationCountry": { "type": "string" },
+        "monetizationProgram": { "type": "string", "enum": ["EXPANDED_YPP", "FULL_ADS_YPP"] },
+        "yppApplicationStatus": { "type": "string" },
+        "dataSource": { "type": "string" },
+        "reportingPeriod": { "type": "string" },
+        "syncedAtText": { "type": "string" },
+        "madeForKidsChecked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "channelId", "channelTitle", "subscribers", "monetizationCountry", "monetizationProgram", "yppApplicationStatus", "dataSource", "reportingPeriod", "madeForKidsChecked", "createdAt", "updatedAt"]
+    },
+    "AiHistoryEntry": {
+      "title": "AiHistoryEntry",
+      "description": "User-owned AI generation history for video ideas, SEO, Shorts, long-form scripts, and channel analysis.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "toolType": { "type": "string", "enum": ["VIDEO_IDEAS", "SEO_ASSISTANT", "SHORTS_SCRIPT", "LONG_FORM_PLAN", "CHANNEL_ANALYST"] },
+        "category": { "type": "string" },
+        "promptSummary": { "type": "string" },
+        "resultContent": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "toolType", "category", "promptSummary", "resultContent", "createdAt", "updatedAt"]
+    },
+    "CalendarItem": {
+      "title": "CalendarItem",
+      "description": "Creator content calendar entry for planning and tracking drafts and published videos.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "format": { "type": "string", "enum": ["SHORTS", "LONG_FORM", "COMMUNITY"] },
+        "scheduledDate": { "type": "string" },
+        "scheduledTime": { "type": "string" },
+        "status": { "type": "string", "enum": ["IDEA", "DRAFT", "READY", "PUBLISHED"] },
+        "notes": { "type": "string" },
+        "completed": { "type": "boolean" },
+        "playlistName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "format", "scheduledDate", "status", "completed", "createdAt", "updatedAt"]
+    },
+    "SavedThumbnail": {
+      "title": "SavedThumbnail",
+      "description": "Saved thumbnail project metadata referencing exported local image.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "overlayText": { "type": "string" },
+        "conceptPrompt": { "type": "string" },
+        "stylePreset": { "type": "string" },
+        "localImageUri": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "conceptPrompt", "stylePreset", "createdAt", "updatedAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "User-scoped notification center entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "readFlag": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "title", "body", "readFlag", "createdAt", "updatedAt"]
+    },
+    "SupportRequest": {
+      "title": "SupportRequest",
+      "description": "Creator support ticket readable by ticket owner and admins.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "subject": { "type": "string" },
+        "message": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED"] },
+        "adminReply": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "App-wide creator announcement managed by admins.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "MAINTENANCE", "FEATURE"] },
+        "activeFlag": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "severity", "activeFlag", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Global application configuration and system health.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "minSupportedVersion": { "type": "string" },
+        "freeAiDailyLimit": { "type": "integer" },
+        "apiHealthStatus": { "type": "string", "enum": ["HEALTHY", "DEGRADED", "MAINTENANCE"] },
+        "updatedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maintenanceMode", "minSupportedVersion", "freeAiDailyLimit", "apiHealthStatus", "updatedBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user account, preferences, and YouTube connection status."
+    },
+    "/users/{userId}/channelMetrics/{channelId}": {
+      "schema": { "$ref": "#/entities/ChannelMetrics" },
+      "description": "User-isolated YouTube channel performance and monetization progress."
+    },
+    "/users/{userId}/aiHistory/{entryId}": {
+      "schema": { "$ref": "#/entities/AiHistoryEntry" },
+      "description": "User-isolated AI generation history."
+    },
+    "/users/{userId}/calendarItems/{itemId}": {
+      "schema": { "$ref": "#/entities/CalendarItem" },
+      "description": "User-isolated content calendar and publishing tracker."
+    },
+    "/users/{userId}/savedThumbnails/{thumbId}": {
+      "schema": { "$ref": "#/entities/SavedThumbnail" },
+      "description": "User-isolated saved thumbnail plans."
+    },
+    "/users/{userId}/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "User-isolated notification center items."
+    },
+    "/supportRequests/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportRequest" },
+      "description": "User support requests; owner and admin access."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Admin-managed app announcements readable by signed-in users."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Admin-managed global app configuration and API health status."
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Creator Growth AI",
+  "description": "YouTube creator analytics, AI video ideas, SEO assistant, thumbnail studio, content calendar, and monetization progress tracker.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

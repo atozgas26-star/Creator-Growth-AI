@@ -1,0 +1,392 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'atozgas26@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Helpers ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 150)) &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.acceptedTerms is bool &&
+        data.acceptedPrivacy is bool &&
+        data.acceptedYouTubeTos is bool &&
+        data.languageCode is string && data.languageCode.size() >= 2 && data.languageCode.size() <= 10 &&
+        data.darkModePreference in ['SYSTEM', 'LIGHT', 'DARK'] &&
+        data.planTier in ['FREE', 'CREATOR_PRO', 'CREATOR_PREMIUM'] &&
+        data.suspended is bool &&
+        data.aiCallsToday is int && data.aiCallsToday >= 0 && data.aiCallsToday <= 1000 &&
+        data.aiQuotaDailyLimit is int && data.aiQuotaDailyLimit >= 1 && data.aiQuotaDailyLimit <= 1000 &&
+        (!('lastAiCallDate' in data) || (data.lastAiCallDate is string && data.lastAiCallDate.size() <= 20)) &&
+        (!('connectedChannelId' in data) || (data.connectedChannelId is string && data.connectedChannelId.size() <= 128)) &&
+        (!('connectedChannelTitle' in data) || (data.connectedChannelTitle is string && data.connectedChannelTitle.size() <= 150)) &&
+        (!('connectedChannelHandle' in data) || (data.connectedChannelHandle is string && data.connectedChannelHandle.size() <= 100)) &&
+        (!('connectedChannelAvatarUrl' in data) || (data.connectedChannelAvatarUrl is string && data.connectedChannelAvatarUrl.size() <= 500)) &&
+        data.youtubeConnectionStatus in ['DISCONNECTED', 'OAUTH_CONNECTED', 'PUBLIC_HANDLE', 'TEST_SNAPSHOT'] &&
+        (!('youtubeSyncError' in data) || (data.youtubeSyncError is string && data.youtubeSyncError.size() <= 500)) &&
+        data.notifyPublishReminders is bool &&
+        data.notifyDailyIdeas is bool &&
+        data.notifyWeeklyReport is bool &&
+        data.notifyMilestones is bool &&
+        data.notifyApiWarnings is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChannelMetrics(data, userId) {
+      return data.userId == userId &&
+        data.channelId is string && data.channelId.size() >= 1 && data.channelId.size() <= 128 &&
+        data.channelTitle is string && data.channelTitle.size() >= 1 && data.channelTitle.size() <= 150 &&
+        (!('channelHandle' in data) || (data.channelHandle is string && data.channelHandle.size() <= 100)) &&
+        data.subscribers is int && data.subscribers >= 0 &&
+        (!('subscriberDelta30d' in data) || data.subscriberDelta30d is int) &&
+        (!('dailyViews' in data) || (data.dailyViews is int && data.dailyViews >= 0)) &&
+        (!('weeklyViews' in data) || (data.weeklyViews is int && data.weeklyViews >= 0)) &&
+        (!('monthlyViews' in data) || (data.monthlyViews is int && data.monthlyViews >= 0)) &&
+        (!('totalViews' in data) || (data.totalViews is int && data.totalViews >= 0)) &&
+        (!('watchHours365d' in data) || (data.watchHours365d is number && data.watchHours365d >= 0)) &&
+        (!('shortsViews90d' in data) || (data.shortsViews90d is int && data.shortsViews90d >= 0)) &&
+        (!('avgRetentionPercent' in data) || (data.avgRetentionPercent is number && data.avgRetentionPercent >= 0 && data.avgRetentionPercent <= 100)) &&
+        (!('longFormViews30d' in data) || (data.longFormViews30d is int && data.longFormViews30d >= 0)) &&
+        (!('shortsPercent' in data) || (data.shortsPercent is number && data.shortsPercent >= 0 && data.shortsPercent <= 100)) &&
+        data.monetizationCountry is string && data.monetizationCountry.size() >= 2 && data.monetizationCountry.size() <= 64 &&
+        data.monetizationProgram in ['EXPANDED_YPP', 'FULL_ADS_YPP'] &&
+        data.yppApplicationStatus is string && data.yppApplicationStatus.size() >= 1 && data.yppApplicationStatus.size() <= 64 &&
+        data.dataSource is string && data.dataSource.size() >= 1 && data.dataSource.size() <= 120 &&
+        data.reportingPeriod is string && data.reportingPeriod.size() >= 1 && data.reportingPeriod.size() <= 120 &&
+        (!('syncedAtText' in data) || (data.syncedAtText is string && data.syncedAtText.size() <= 64)) &&
+        data.madeForKidsChecked is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAiHistory(data, userId) {
+      return data.userId == userId &&
+        data.toolType in ['VIDEO_IDEAS', 'SEO_ASSISTANT', 'SHORTS_SCRIPT', 'LONG_FORM_PLAN', 'CHANNEL_ANALYST'] &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        data.promptSummary is string && data.promptSummary.size() >= 1 && data.promptSummary.size() <= 300 &&
+        data.resultContent is string && data.resultContent.size() >= 1 && data.resultContent.size() <= 20000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCalendarItem(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+        data.format in ['SHORTS', 'LONG_FORM', 'COMMUNITY'] &&
+        data.scheduledDate is string && data.scheduledDate.size() >= 4 && data.scheduledDate.size() <= 32 &&
+        (!('scheduledTime' in data) || (data.scheduledTime is string && data.scheduledTime.size() <= 16)) &&
+        data.status in ['IDEA', 'DRAFT', 'READY', 'PUBLISHED'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
+        data.completed is bool &&
+        (!('playlistName' in data) || (data.playlistName is string && data.playlistName.size() <= 100)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedThumbnail(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+        (!('overlayText' in data) || (data.overlayText is string && data.overlayText.size() <= 120)) &&
+        data.conceptPrompt is string && data.conceptPrompt.size() >= 1 && data.conceptPrompt.size() <= 1000 &&
+        data.stylePreset is string && data.stylePreset.size() >= 1 && data.stylePreset.size() <= 60 &&
+        (!('localImageUri' in data) || (data.localImageUri is string && data.localImageUri.size() <= 500)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNotification(data, userId) {
+      return data.userId == userId &&
+        data.type is string && data.type.size() >= 1 && data.type.size() <= 40 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 600 &&
+        data.readFlag is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSupportRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        (!('userEmail' in data) || (data.userEmail is string && data.userEmail.size() <= 150)) &&
+        data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 150 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 2000 &&
+        data.status in ['OPEN', 'IN_PROGRESS', 'RESOLVED'] &&
+        (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() <= 2000)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAnnouncement(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 150 &&
+        data.body is string && data.body.size() >= 1 && data.body.size() <= 2000 &&
+        data.severity in ['INFO', 'MAINTENANCE', 'FEATURE'] &&
+        data.activeFlag is bool &&
+        data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAppConfig(data) {
+      return data.maintenanceMode is bool &&
+        data.minSupportedVersion is string && data.minSupportedVersion.size() >= 1 && data.minSupportedVersion.size() <= 20 &&
+        data.freeAiDailyLimit is int && data.freeAiDailyLimit >= 1 && data.freeAiDailyLimit <= 500 &&
+        data.apiHealthStatus in ['HEALTHY', 'DEGRADED', 'MAINTENANCE'] &&
+        data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Admin Registry (read own status only, never client-writable) ---
+    match /admins/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    // --- User Accounts & Isolated Subcollections ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().planTier == 'FREE' &&
+        incoming().suspended == false &&
+        incoming().aiCallsToday == 0 &&
+        incoming().keys().hasAll([
+          'userId', 'displayName', 'acceptedTerms', 'acceptedPrivacy', 'acceptedYouTubeTos',
+          'languageCode', 'darkModePreference', 'planTier', 'suspended',
+          'aiCallsToday', 'aiQuotaDailyLimit', 'youtubeConnectionStatus',
+          'notifyPublishReminders', 'notifyDailyIdeas', 'notifyWeeklyReport',
+          'notifyMilestones', 'notifyApiWarnings', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayName', 'email', 'photoUrl',
+          'acceptedTerms', 'acceptedPrivacy', 'acceptedYouTubeTos',
+          'languageCode', 'darkModePreference', 'planTier', 'suspended',
+          'aiCallsToday', 'aiQuotaDailyLimit', 'lastAiCallDate',
+          'connectedChannelId', 'connectedChannelTitle', 'connectedChannelHandle',
+          'connectedChannelAvatarUrl', 'youtubeConnectionStatus', 'youtubeSyncError',
+          'notifyPublishReminders', 'notifyDailyIdeas', 'notifyWeeklyReport',
+          'notifyMilestones', 'notifyApiWarnings', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) &&
+        isSignedIn() &&
+        isValidUserProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().planTier == existing().planTier &&
+            incoming().suspended == existing().suspended &&
+            incoming().aiQuotaDailyLimit == existing().aiQuotaDailyLimit &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'email', 'photoUrl',
+              'acceptedTerms', 'acceptedPrivacy', 'acceptedYouTubeTos',
+              'languageCode', 'darkModePreference',
+              'aiCallsToday', 'lastAiCallDate',
+              'connectedChannelId', 'connectedChannelTitle', 'connectedChannelHandle',
+              'connectedChannelAvatarUrl', 'youtubeConnectionStatus', 'youtubeSyncError',
+              'notifyPublishReminders', 'notifyDailyIdeas', 'notifyWeeklyReport',
+              'notifyMilestones', 'notifyApiWarnings', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // User-isolated YouTube Channel Metrics
+      match /channelMetrics/{channelId} {
+        allow get: if isValidId(userId) && isValidId(channelId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(channelId) && isOwner(userId) &&
+          incoming().keys().hasAll([
+            'userId', 'channelId', 'channelTitle', 'subscribers',
+            'monetizationCountry', 'monetizationProgram', 'yppApplicationStatus',
+            'dataSource', 'reportingPeriod', 'madeForKidsChecked', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'channelId', 'channelTitle', 'channelHandle',
+            'subscribers', 'subscriberDelta30d', 'dailyViews', 'weeklyViews',
+            'monthlyViews', 'totalViews', 'watchHours365d', 'shortsViews90d',
+            'avgRetentionPercent', 'longFormViews30d', 'shortsPercent',
+            'monetizationCountry', 'monetizationProgram', 'yppApplicationStatus',
+            'dataSource', 'reportingPeriod', 'syncedAtText', 'madeForKidsChecked',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidChannelMetrics(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(channelId) && isOwner(userId) &&
+          isValidChannelMetrics(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'channelId', 'channelTitle', 'channelHandle',
+            'subscribers', 'subscriberDelta30d', 'dailyViews', 'weeklyViews',
+            'monthlyViews', 'totalViews', 'watchHours365d', 'shortsViews90d',
+            'avgRetentionPercent', 'longFormViews30d', 'shortsPercent',
+            'monetizationCountry', 'monetizationProgram', 'yppApplicationStatus',
+            'dataSource', 'reportingPeriod', 'syncedAtText', 'madeForKidsChecked',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(channelId) && isOwner(userId);
+      }
+
+      // User-isolated AI Generation History
+      match /aiHistory/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(entryId) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'toolType', 'category', 'promptSummary', 'resultContent', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'toolType', 'category', 'promptSummary', 'resultContent', 'createdAt', 'updatedAt']) &&
+          isValidAiHistory(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(entryId) && isOwner(userId) &&
+          isValidAiHistory(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['category', 'promptSummary', 'resultContent', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(entryId) && isOwner(userId);
+      }
+
+      // User-isolated Content Calendar
+      match /calendarItems/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(itemId) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'title', 'format', 'scheduledDate', 'status', 'completed', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'format', 'scheduledDate', 'scheduledTime', 'status', 'notes', 'completed', 'playlistName', 'createdAt', 'updatedAt']) &&
+          isValidCalendarItem(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(itemId) && isOwner(userId) &&
+          isValidCalendarItem(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'format', 'scheduledDate', 'scheduledTime', 'status', 'notes', 'completed', 'playlistName', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+      }
+
+      // User-isolated Saved Thumbnails
+      match /savedThumbnails/{thumbId} {
+        allow get: if isValidId(userId) && isValidId(thumbId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(thumbId) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'title', 'conceptPrompt', 'stylePreset', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'overlayText', 'conceptPrompt', 'stylePreset', 'localImageUri', 'createdAt', 'updatedAt']) &&
+          isValidSavedThumbnail(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(thumbId) && isOwner(userId) &&
+          isValidSavedThumbnail(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'overlayText', 'conceptPrompt', 'stylePreset', 'localImageUri', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(thumbId) && isOwner(userId);
+      }
+
+      // User-isolated Notifications
+      match /notifications/{notifId} {
+        allow get: if isValidId(userId) && isValidId(notifId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(notifId) && isOwner(userId) &&
+          incoming().keys().hasAll(['userId', 'type', 'title', 'body', 'readFlag', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'type', 'title', 'body', 'readFlag', 'createdAt', 'updatedAt']) &&
+          isValidNotification(incoming(), userId);
+        allow update: if isValidId(userId) && isValidId(notifId) && isOwner(userId) &&
+          isValidNotification(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['readFlag', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(notifId) && isOwner(userId);
+      }
+    }
+
+    // --- Support Requests (Owner + Admin) ---
+    match /supportRequests/{ticketId} {
+      allow get: if isValidId(ticketId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(ticketId) && isSignedIn() &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'OPEN' &&
+        incoming().keys().hasAll(['userId', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'userEmail', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        isValidSupportRequest(incoming());
+      allow update: if isValidId(ticketId) && isSignedIn() &&
+        isValidSupportRequest(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        existing().status != 'RESOLVED' && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt'])) ||
+          (existing().userId == request.auth.uid && incoming().status == existing().status && incoming().diff(existing()).affectedKeys().hasOnly(['message', 'updatedAt']))
+        );
+      allow delete: if isValidId(ticketId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+    }
+
+    // --- App-wide Announcements (Signed-in Read, Admin Write) ---
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(announcementId) && isAdmin() &&
+        incoming().keys().hasAll(['title', 'body', 'severity', 'activeFlag', 'createdBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['title', 'body', 'severity', 'activeFlag', 'createdBy', 'createdAt', 'updatedAt']) &&
+        isValidAnnouncement(incoming());
+      allow update: if isValidId(announcementId) && isAdmin() &&
+        isValidAnnouncement(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'severity', 'activeFlag', 'updatedAt']);
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    // --- Global App Config & Health (Signed-in Read, Admin Write) ---
+    match /appConfig/{configId} {
+      allow get: if isValidId(configId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(configId) && isAdmin() &&
+        incoming().keys().hasAll(['maintenanceMode', 'minSupportedVersion', 'freeAiDailyLimit', 'apiHealthStatus', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['maintenanceMode', 'minSupportedVersion', 'freeAiDailyLimit', 'apiHealthStatus', 'updatedBy', 'createdAt', 'updatedAt']) &&
+        isValidAppConfig(incoming());
+      allow update: if isValidId(configId) && isAdmin() &&
+        isValidAppConfig(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['maintenanceMode', 'minSupportedVersion', 'freeAiDailyLimit', 'apiHealthStatus', 'updatedBy', 'updatedAt']);
+      allow delete: if isValidId(configId) && isAdmin();
+    }
+  }
+}
