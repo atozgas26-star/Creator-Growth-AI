@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Release tag name (defaults to latest)'
+        description: 'Optional release tag override (defaults to v<versionName> from app/build.gradle.kts)'
         required: false
-        default: 'latest'
+        default: ''
 
 permissions:
   contents: write
@@ -23,6 +23,46 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Read Android App Metadata
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, re, sys
+
+          text = open("app/build.gradle.kts", encoding="utf-8").read()
+          app_id_m = re.search(r'applicationId\s*=\s*"([^"]+)"', text)
+          ver_name_m = re.search(r'versionName\s*=\s*"([^"]+)"', text)
+          ver_code_m = re.search(r'versionCode\s*=\s*(\d+)', text)
+
+          if not app_id_m or not ver_name_m or not ver_code_m:
+              print("::error::Failed to parse applicationId, versionName, or versionCode from app/build.gradle.kts", file=sys.stderr)
+              sys.exit(1)
+
+          app_id = app_id_m.group(1).strip()
+          ver_name = ver_name_m.group(1).strip()
+          ver_code = ver_code_m.group(1).strip()
+
+          github_ref = os.environ.get("GITHUB_REF", "")
+          github_ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          input_tag = os.environ.get("INPUT_RELEASE_TAG", "").strip()
+
+          if github_ref.startswith("refs/tags/v"):
+              release_tag = github_ref_name
+          elif input_tag:
+              release_tag = input_tag
+          else:
+              release_tag = f"v{ver_name}"
+
+          print(f"application_id={app_id}")
+          print(f"version_name={ver_name}")
+          print(f"version_code={ver_code}")
+          print(f"release_tag={release_tag}")
+          PY
+        env:
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
 
       - name: Set up JDK 21
         uses: actions/setup-java@v4
@@ -80,20 +120,113 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
 
-      - name: Restore google-services.json (when provided in GitHub Secrets)
+      - name: Decode & Validate Firebase Configuration
+        id: firebase_check
         shell: bash
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          EXPECTED_PACKAGE_NAME: ${{ steps.meta.outputs.application_id }}
         run: |
           set +x
-          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > app/google-services.json
-            echo "Restored app/google-services.json from secret."
-          elif [ -f "app/google-services.json" ]; then
-            echo "Using repository app/google-services.json."
-          else
-            echo "::warning::app/google-services.json not found; continuing with passthrough mode."
+          set -euo pipefail
+
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::error::Missing required GitHub Actions secret GOOGLE_SERVICES_JSON_BASE64. Add your Base64-encoded app/google-services.json in GitHub Settings -> Secrets and variables -> Actions before building."
+            exit 1
           fi
+
+          if ! printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > app/google-services.json 2>/dev/null; then
+            rm -f app/google-services.json
+            echo "::error::Failed to Base64-decode GOOGLE_SERVICES_JSON_BASE64 into app/google-services.json. Verify the secret contains valid Base64 data."
+            exit 1
+          fi
+
+          if [ ! -s "app/google-services.json" ]; then
+            rm -f app/google-services.json
+            echo "::error::Decoded app/google-services.json is missing or empty."
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json, os, sys
+
+          expected_pkg = os.environ["EXPECTED_PACKAGE_NAME"]
+          path = "app/google-services.json"
+          placeholder_tokens = {
+              "", "remixed-project-id", "your-project-id", "placeholder",
+              "dummy", "example", "test-project", "change-me"
+          }
+
+          try:
+              with open(path, "r", encoding="utf-8") as f:
+                  data = json.load(f)
+          except Exception:
+              print("::error::Decoded app/google-services.json is not valid JSON.", file=sys.stderr)
+              sys.exit(1)
+
+          if not isinstance(data, dict):
+              print("::error::Decoded app/google-services.json must be a JSON object.", file=sys.stderr)
+              sys.exit(1)
+
+          project_info = data.get("project_info") or {}
+          project_id = str(project_info.get("project_id") or "").strip()
+          if not project_id or project_id.lower() in placeholder_tokens:
+              print("::error::Invalid or placeholder project_id in app/google-services.json.", file=sys.stderr)
+              sys.exit(1)
+
+          clients = data.get("client") or []
+          if not isinstance(clients, list) or not clients:
+              print("::error::app/google-services.json contains no Android client entries.", file=sys.stderr)
+              sys.exit(1)
+
+          matched = None
+          found_pkgs = []
+          for client in clients:
+              info = (client or {}).get("client_info") or {}
+              android_info = info.get("android_client_info") or {}
+              pkg = str(android_info.get("package_name") or "").strip()
+              if pkg:
+                  found_pkgs.append(pkg)
+              if pkg == expected_pkg:
+                  matched = client
+                  break
+
+          if matched is None:
+              print(
+                  f"::error::Firebase Android package_name mismatch. Expected '{expected_pkg}' from app/build.gradle.kts, found {found_pkgs}.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          mobilesdk_app_id = str(((matched.get("client_info") or {}).get("mobilesdk_app_id")) or "").strip()
+          if not mobilesdk_app_id or ":android:" not in mobilesdk_app_id:
+              print("::error::Matching Android client in app/google-services.json is missing a valid mobilesdk_app_id.", file=sys.stderr)
+              sys.exit(1)
+
+          api_keys = matched.get("api_key") or []
+          current_key = ""
+          if isinstance(api_keys, list) and api_keys:
+              current_key = str((api_keys[0] or {}).get("current_key") or "").strip()
+          if not current_key or current_key.lower() in placeholder_tokens:
+              print("::error::Matching Android client in app/google-services.json is missing a valid api_key.", file=sys.stderr)
+              sys.exit(1)
+
+          oauth_clients = matched.get("oauth_client") or []
+          other_clients = (((matched.get("services") or {}).get("appinvite_service") or {}).get("other_platform_oauth_client")) or []
+          has_web_client = any(
+              isinstance(c, dict) and c.get("client_type") == 3 and str(c.get("client_id") or "").strip()
+              for c in (list(oauth_clients) + list(other_clients))
+          )
+          if not has_web_client:
+              print("::error::Matching Android client in app/google-services.json is missing a Web OAuth client (client_type 3) required for Google Sign-In.", file=sys.stderr)
+              sys.exit(1)
+
+          if not os.path.isfile("app/src/main/res/values/firebase_applet_config.xml"):
+              print("::error::Missing app/src/main/res/values/firebase_applet_config.xml (required for Firestore database ID).", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"Firebase configuration validated successfully for applicationId '{expected_pkg}' (Google Sign-In Web OAuth client present).")
+          PY
 
       - name: Prepare debug keystore
         run: |
@@ -139,7 +272,7 @@ jobs:
         run: |
           set +x
           if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "Release signing secrets not fully configured; falling back to Debug APK."
+            echo "::warning::Release signing secrets not fully configured; falling back to Debug APK."
             echo "release_ready=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -183,7 +316,9 @@ jobs:
           KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
         run: |
+          set -euo pipefail
           ./gradlew :app:assembleRelease \
             --no-daemon \
             --max-workers=2 \
@@ -192,19 +327,24 @@ jobs:
             --stacktrace
           mkdir -p release-artifacts
           APK_FILE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "$APK_FILE" ]; then
-            echo "Release APK output was not found."
+          if [ -z "$APK_FILE" ] || [ ! -s "$APK_FILE" ]; then
+            echo "::error::Signed Release APK output was not found."
             exit 1
           fi
-          cp "$APK_FILE" release-artifacts/Creator-Growth-AI-release.apk
-          cp "$APK_FILE" release-artifacts/Creator-Growth-AI.apk
+          VERSIONED_NAME="Creator-Growth-AI-${RELEASE_TAG}-release.apk"
+          cp "$APK_FILE" "release-artifacts/${VERSIONED_NAME}"
+          cp "$APK_FILE" "release-artifacts/Creator-Growth-AI.apk"
           echo "apk_type=Signed Release APK" >> "$GITHUB_OUTPUT"
-          echo "apk_file=release-artifacts/Creator-Growth-AI-release.apk" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${VERSIONED_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_file=release-artifacts/${VERSIONED_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Build Debug APK (Fallback when Release Secrets are not configured)
         id: build_debug
         if: steps.signing.outputs.release_ready != 'true'
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
         run: |
+          set -euo pipefail
           ./gradlew :app:assembleDebug \
             --no-daemon \
             --max-workers=2 \
@@ -213,38 +353,80 @@ jobs:
             --stacktrace
           mkdir -p release-artifacts
           APK_FILE=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
-          if [ -z "$APK_FILE" ]; then
-            echo "Debug APK output was not found."
+          if [ -z "$APK_FILE" ] || [ ! -s "$APK_FILE" ]; then
+            echo "::error::Debug APK output was not found."
             exit 1
           fi
-          cp "$APK_FILE" release-artifacts/Creator-Growth-AI-debug.apk
-          cp "$APK_FILE" release-artifacts/Creator-Growth-AI.apk
+          VERSIONED_NAME="Creator-Growth-AI-${RELEASE_TAG}-debug.apk"
+          cp "$APK_FILE" "release-artifacts/${VERSIONED_NAME}"
+          cp "$APK_FILE" "release-artifacts/Creator-Growth-AI.apk"
           echo "apk_type=Debug APK (Release signing secrets not configured)" >> "$GITHUB_OUTPUT"
-          echo "apk_file=release-artifacts/Creator-Growth-AI-debug.apk" >> "$GITHUB_OUTPUT"
+          echo "apk_name=${VERSIONED_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk_file=release-artifacts/${VERSIONED_NAME}" >> "$GITHUB_OUTPUT"
 
-      - name: Clean up ephemeral keystore
+      - name: Verify Generated APK & Embedded Firebase Resources
+        shell: bash
+        env:
+          APK_PATH: ${{ steps.signing.outputs.release_ready == 'true' && steps.build_release.outputs.apk_file || steps.build_debug.outputs.apk_file }}
+          IS_RELEASE: ${{ steps.signing.outputs.release_ready }}
+        run: |
+          set +x
+          set -euo pipefail
+
+          if [ ! -s "$APK_PATH" ]; then
+            echo "::error::Expected APK file '$APK_PATH' does not exist or is empty."
+            exit 1
+          fi
+
+          AAPT2=$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -z "$AAPT2" ]; then
+            echo "::error::Could not locate aapt2 in ANDROID_HOME/build-tools to verify compiled Firebase resources."
+            exit 1
+          fi
+
+          RES_LIST=$("$AAPT2" dump resources "$APK_PATH" | grep -oE 'string/(google_app_id|project_id|default_web_client_id|firestore_database_id)' | sort -u || true)
+          for req in google_app_id project_id default_web_client_id firestore_database_id; do
+            if ! printf '%s\n' "$RES_LIST" | grep -qx "string/${req}"; then
+              echo "::error::Generated APK is missing compiled Firebase resource string/${req}."
+              exit 1
+            fi
+          done
+          echo "Verified compiled APK contains required Firebase Authentication & Firestore resources."
+
+          if [ "$IS_RELEASE" = "true" ]; then
+            APKSIGNER=$(find "${ANDROID_HOME}/build-tools" -maxdepth 2 -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)
+            if [ -n "$APKSIGNER" ]; then
+              "$APKSIGNER" verify --verbose "$APK_PATH" >/dev/null
+              echo "Verified Release APK signature with apksigner."
+            fi
+          fi
+
+      - name: Clean up ephemeral secrets
         if: always()
-        run: rm -f my-upload-key.jks
+        run: rm -f my-upload-key.jks app/google-services.json
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Creator-Growth-AI-APK
           path: |
-            release-artifacts/Creator-Growth-AI-release.apk
-            release-artifacts/Creator-Growth-AI-debug.apk
+            release-artifacts/Creator-Growth-AI-*-release.apk
+            release-artifacts/Creator-Growth-AI-*-debug.apk
           if-no-files-found: error
 
       - name: Publish Direct APK to GitHub Releases
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag || 'latest' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && format('Creator Growth AI {0}', github.ref_name) || 'Creator Growth AI – Latest APK' }}
+          tag_name: ${{ steps.meta.outputs.release_tag }}
+          name: Creator Growth AI ${{ steps.meta.outputs.release_tag }}
           body: |
-            Direct APK download for **Creator Growth AI**:
-            - **Direct 1-Click APK:** https://github.com/${{ github.repository }}/releases/latest/download/Creator-Growth-AI.apk
-            - **Build Type:** ${{ steps.signing.outputs.release_ready == 'true' && 'Signed Release APK (`Creator-Growth-AI-release.apk`)' || 'Debug APK (`Creator-Growth-AI-debug.apk`)' }}
+            ## Creator Growth AI ${{ steps.meta.outputs.release_tag }}
+
+            - **Direct APK Download (Versioned):** https://github.com/${{ github.repository }}/releases/download/${{ steps.meta.outputs.release_tag }}/${{ steps.signing.outputs.release_ready == 'true' && steps.build_release.outputs.apk_name || steps.build_debug.outputs.apk_name }}
+            - **Direct APK Download (Always Latest):** https://github.com/${{ github.repository }}/releases/latest/download/Creator-Growth-AI.apk
+            - **Build Type:** ${{ steps.signing.outputs.release_ready == 'true' && 'Signed Release APK' || 'Debug APK (configure release signing secrets for signed release builds)' }}
+            - **Firebase Verification:** Validated `app/google-services.json` (`${{ steps.meta.outputs.application_id }}`) and verified embedded Firebase Auth & Firestore resources inside the APK.
           make_latest: true
           generate_release_notes: true
           fail_on_unmatched_files: false
@@ -252,20 +434,19 @@ jobs:
 
       - name: Write Build Summary
         shell: bash
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          APK_NAME: ${{ steps.signing.outputs.release_ready == 'true' && steps.build_release.outputs.apk_name || steps.build_debug.outputs.apk_name }}
         run: |
+          echo "### Creator Growth AI ${RELEASE_TAG} APK Build Complete" >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ steps.signing.outputs.release_ready }}" = "true" ]; then
-            echo "### Creator Growth AI APK Build Complete" >> "$GITHUB_STEP_SUMMARY"
-            echo "- **Build Type:** Signed Release APK (\`Creator-Growth-AI-release.apk\`)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Build Type:** Signed Release APK (\`${APK_NAME}\`)" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "### Creator Growth AI APK Build Complete" >> "$GITHUB_STEP_SUMMARY"
-            echo "- **Build Type:** Debug APK (\`Creator-Growth-AI-debug.apk\`)" >> "$GITHUB_STEP_SUMMARY"
+            echo "- **Build Type:** Debug APK (\`${APK_NAME}\`)" >> "$GITHUB_STEP_SUMMARY"
             echo "- **Note:** Configure \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\`, and \`KEY_ALIAS\` in GitHub Repository Secrets to build a signed Release APK." >> "$GITHUB_STEP_SUMMARY"
           fi
-          if [ -f "app/google-services.json" ]; then
-            echo "- **Firebase Config:** Included (\`app/google-services.json\`)" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "- **Firebase Config Warning:** \`app/google-services.json\` was NOT present in this build. Set \`GOOGLE_SERVICES_JSON_BASE64\` in GitHub Secrets (or commit \`app/google-services.json\`) to enable Firebase Auth & Firestore." >> "$GITHUB_STEP_SUMMARY"
-          fi
-          echo "- **Direct 1-Click APK Download:** https://github.com/${{ github.repository }}/releases/latest/download/Creator-Growth-AI.apk" >> "$GITHUB_STEP_SUMMARY"
-          echo "- **Releases Page:** https://github.com/${{ github.repository }}/releases/latest" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Firebase Configuration:** Validated \`GOOGLE_SERVICES_JSON_BASE64\` for \`${{ steps.meta.outputs.application_id }}\` and verified compiled Firebase Auth & Firestore resources inside the APK." >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Versioned Direct APK Download:** https://github.com/${{ github.repository }}/releases/download/${RELEASE_TAG}/${APK_NAME}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Latest Direct APK Download:** https://github.com/${{ github.repository }}/releases/latest/download/Creator-Growth-AI.apk" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Releases Page:** https://github.com/${{ github.repository }}/releases/tag/${RELEASE_TAG}" >> "$GITHUB_STEP_SUMMARY"
           echo "- **Artifact Name:** \`Creator-Growth-AI-APK\` (downloadable from the Artifacts section of this run)" >> "$GITHUB_STEP_SUMMARY"

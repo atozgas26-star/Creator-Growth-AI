@@ -2,9 +2,20 @@ package com.example
 
 import android.content.Context
 import android.graphics.BitmapFactory
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.remote.ServiceLocator
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.auth
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -15,6 +26,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class ExampleRobolectricTest {
 
+  @get:Rule
+  val composeTestRule = createAndroidComposeRule<MainActivity>()
+
   @Test
   fun `read string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
@@ -23,11 +37,34 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `main activity launches without crashing`() {
-    val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
-    val activity = controller.get()
-    assertNotNull(activity)
-    controller.pause().stop().destroy()
+  fun `firebase resources and services initialize and app opens to auth screen`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+
+    val requiredResNames = listOf(
+      "google_app_id",
+      "project_id",
+      "default_web_client_id",
+      "firestore_database_id"
+    )
+    requiredResNames.forEach { resName ->
+      val resId = context.resources.getIdentifier(resName, "string", context.packageName)
+      assertTrue("Expected compiled string resource $resName", resId != 0)
+      assertTrue("Expected non-blank $resName", context.getString(resId).isNotBlank())
+    }
+
+    composeTestRule.waitForIdle()
+
+    assertTrue("Expected FirebaseApp initialized", FirebaseApp.getApps(context).isNotEmpty())
+    assertNotNull("Expected FirebaseAuth instance", Firebase.auth)
+    assertNotNull("Expected Cloud Firestore instance", ServiceLocator.firestore(context))
+
+    // Must open to AuthScreen (Sign in with Google), NOT Firebase Setup Required
+    assertEquals(
+      "Firebase Setup Required screen must not appear when google-services.json is configured",
+      0,
+      composeTestRule.onAllNodesWithTag("firebase_retry_button").fetchSemanticsNodes().size
+    )
+    composeTestRule.onNodeWithTag("google_sign_in_button").performScrollTo().assertIsDisplayed()
   }
 
   @Test
