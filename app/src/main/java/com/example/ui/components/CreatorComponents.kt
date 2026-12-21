@@ -271,7 +271,8 @@ fun YouTubeConnectionBottomSheet(
     onConnectOAuth: () -> Unit,
     onConnectTestChannel: () -> Unit,
     onDisconnectRevoke: () -> Unit,
-    onSwitchChannel: (String) -> Unit = {}
+    onSwitchChannel: (String) -> Unit = {},
+    connectedChannelId: String? = null
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -306,14 +307,16 @@ fun YouTubeConnectionBottomSheet(
             if (availableChannels.size > 1) {
                 Text("Switch Authorized Channel:", style = MaterialTheme.typography.titleSmall)
                 availableChannels.forEach { (id, name) ->
+                    val isCurrent = !connectedChannelId.isNullOrBlank() && id == connectedChannelId
                     OutlinedButton(
                         onClick = {
                             onDismiss()
-                            onSwitchChannel(id)
+                            if (!isCurrent) onSwitchChannel(id)
                         },
+                        enabled = !isCurrent,
                         modifier = Modifier.fillMaxWidth().height(48.dp)
                     ) {
-                        Text(name)
+                        Text(if (isCurrent) "$name (Active)" else name)
                     }
                 }
             }

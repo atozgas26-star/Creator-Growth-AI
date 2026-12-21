@@ -89,7 +89,12 @@ fun DashboardScreen(
     val strings = LocalAppStrings.current
     var showConnectSheet by remember { mutableStateOf(false) }
 
-    val primaryMetrics = metricsList.firstOrNull()
+    val primaryMetrics = remember(profile, metricsList) {
+        CreatorViewModel.resolveActiveChannelMetrics(profile, metricsList)
+    }
+    val activeLiveData = remember(liveData, primaryMetrics) {
+        liveData?.takeIf { it.channelId == primaryMetrics?.channelId }
+    }
     val isConnected = profile?.youtubeConnectionStatus != null && profile.youtubeConnectionStatus != "DISCONNECTED"
 
     LazyColumn(
@@ -373,7 +378,7 @@ fun DashboardScreen(
                     MetricCard(
                         label = "Shorts Share / Traffic",
                         value = primaryMetrics.shortsPercent?.let { String.format("%.0f%% Shorts", it) }
-                            ?: liveData?.topTrafficSource,
+                            ?: activeLiveData?.topTrafficSource,
                         source = src,
                         period = period,
                         icon = Icons.Default.Movie,
@@ -486,8 +491,8 @@ fun DashboardScreen(
             }
         }
 
-        // Top-Performing Videos (when live OAuth videos are available)
-        val videos = liveData?.videos.orEmpty()
+        // Top-Performing Videos (when live OAuth videos are available for the active channel)
+        val videos = activeLiveData?.videos.orEmpty()
         if (videos.isNotEmpty()) {
             item {
                 Text(strings.topVideos, style = MaterialTheme.typography.titleMedium)
@@ -540,7 +545,8 @@ fun DashboardScreen(
             onConnectOAuth = { viewModel.connectYouTubeOAuth(context) },
             onConnectTestChannel = { viewModel.connectDesignatedTestChannel() },
             onDisconnectRevoke = { viewModel.disconnectAndRevokeYouTube() },
-            onSwitchChannel = { viewModel.switchConnectedChannel(it) }
+            onSwitchChannel = { viewModel.switchConnectedChannel(it) },
+            connectedChannelId = profile?.connectedChannelId
         )
     }
 }

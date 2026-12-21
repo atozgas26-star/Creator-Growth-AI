@@ -77,19 +77,21 @@ class YouTubeRepository(
                 val cal365 = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -365) }
                 val yearAgo = fmt.format(cal365.time)
 
-                val dailyViews = querySingleMetricLong(bearer, oneDayAgo, endDate, "views")
-                val weeklyViews = querySingleMetricLong(bearer, sevenDaysAgo, endDate, "views")
-                val monthlyReport = queryAnalyticsSummary(bearer, thirtyDaysAgo, endDate)
-                val yearMinutes = querySingleMetricDouble(bearer, yearAgo, endDate, "estimatedMinutesWatched")
+                val analyticsChannelIds = "channel==$channelId"
+                val dailyViews = querySingleMetricLong(bearer, analyticsChannelIds, oneDayAgo, endDate, "views")
+                val weeklyViews = querySingleMetricLong(bearer, analyticsChannelIds, sevenDaysAgo, endDate, "views")
+                val monthlyReport = queryAnalyticsSummary(bearer, analyticsChannelIds, thirtyDaysAgo, endDate)
+                val yearMinutes = querySingleMetricDouble(bearer, analyticsChannelIds, yearAgo, endDate, "estimatedMinutesWatched")
                 val watchHours365d = yearMinutes?.let { kotlin.math.round((it / 60.0) * 10.0) / 10.0 }
                 val shortsViews90d = querySingleMetricLong(
                     bearer = bearer,
+                    channelIds = analyticsChannelIds,
                     startDate = ninetyDaysAgo,
                     endDate = endDate,
                     metric = "views",
                     filters = "creatorContentType==shorts"
                 )
-                val topTraffic = queryTopTrafficSource(bearer, thirtyDaysAgo, endDate)
+                val topTraffic = queryTopTrafficSource(bearer, analyticsChannelIds, thirtyDaysAgo, endDate)
 
                 val shortVideosViews = videos.filter { it.isShort }.sumOf { it.viewCount ?: 0L }
                 val totalRecentViews = videos.sumOf { it.viewCount ?: 0L }
@@ -266,6 +268,7 @@ class YouTubeRepository(
 
     private suspend fun querySingleMetricLong(
         bearer: String,
+        channelIds: String,
         startDate: String,
         endDate: String,
         metric: String,
@@ -273,6 +276,7 @@ class YouTubeRepository(
     ): Long? = try {
         val resp = analyticsApi.queryReport(
             bearerToken = bearer,
+            ids = channelIds,
             startDate = startDate,
             endDate = endDate,
             metrics = metric,
@@ -285,12 +289,14 @@ class YouTubeRepository(
 
     private suspend fun querySingleMetricDouble(
         bearer: String,
+        channelIds: String,
         startDate: String,
         endDate: String,
         metric: String
     ): Double? = try {
         val resp = analyticsApi.queryReport(
             bearerToken = bearer,
+            ids = channelIds,
             startDate = startDate,
             endDate = endDate,
             metrics = metric
@@ -302,11 +308,13 @@ class YouTubeRepository(
 
     private suspend fun queryAnalyticsSummary(
         bearer: String,
+        channelIds: String,
         startDate: String,
         endDate: String
     ): Triple<Long?, Long?, Double?>? = try {
         val resp = analyticsApi.queryReport(
             bearerToken = bearer,
+            ids = channelIds,
             startDate = startDate,
             endDate = endDate,
             metrics = "views,subscribersGained,subscribersLost,averageViewPercentage"
@@ -323,11 +331,13 @@ class YouTubeRepository(
 
     private suspend fun queryTopTrafficSource(
         bearer: String,
+        channelIds: String,
         startDate: String,
         endDate: String
     ): String? = try {
         val resp = analyticsApi.queryReport(
             bearerToken = bearer,
+            ids = channelIds,
             startDate = startDate,
             endDate = endDate,
             metrics = "views",

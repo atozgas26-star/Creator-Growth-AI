@@ -404,7 +404,7 @@ fun CreatorGrowthApp(
                                     GrowthMonetizationScreen(
                                         viewModel = viewModel,
                                         profile = profile,
-                                        metrics = metricsList.firstOrNull(),
+                                        metrics = CreatorViewModel.resolveActiveChannelMetrics(profile, metricsList),
                                         topicDiscoveryState = topicDiscoveryState
                                     )
                                 }

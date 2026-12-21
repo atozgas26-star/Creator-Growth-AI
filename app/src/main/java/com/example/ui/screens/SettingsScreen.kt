@@ -306,7 +306,8 @@ fun SettingsScreen(
             onConnectOAuth = { viewModel.connectYouTubeOAuth(context) },
             onConnectTestChannel = { viewModel.connectDesignatedTestChannel() },
             onDisconnectRevoke = { viewModel.disconnectAndRevokeYouTube() },
-            onSwitchChannel = { viewModel.switchConnectedChannel(it) }
+            onSwitchChannel = { viewModel.switchConnectedChannel(it) },
+            connectedChannelId = profile?.connectedChannelId
         )
     }
 

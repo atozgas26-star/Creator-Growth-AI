@@ -72,6 +72,18 @@ class CreatorViewModel(
         private const val TAG = "CreatorViewModel"
         private const val STOP_TIMEOUT = 5000L
 
+        fun resolveActiveChannelMetrics(
+            profile: UserProfile?,
+            metricsList: List<ChannelMetrics>
+        ): ChannelMetrics? {
+            if (profile?.youtubeConnectionStatus == "DISCONNECTED") return null
+            val connectedId = profile?.connectedChannelId?.takeIf { it.isNotBlank() }
+            if (connectedId != null) {
+                return metricsList.firstOrNull { it.channelId == connectedId }
+            }
+            return metricsList.firstOrNull()
+        }
+
         fun provideFactory(
             context: Context,
             currentUserId: String,
@@ -247,6 +259,12 @@ class CreatorViewModel(
         }
     }
 
+    private fun currentActiveMetrics(): ChannelMetrics? {
+        val profile = (userProfileState.value as? UiState.Success)?.data
+        val list = (channelMetricsListState.value as? UiState.Success)?.data.orEmpty()
+        return resolveActiveChannelMetrics(profile, list)
+    }
+
     fun refreshYouTubeAnalytics(context: Context) {
         val currentProfile = (userProfileState.value as? UiState.Success)?.data
         if (currentProfile?.youtubeConnectionStatus == "TEST_SNAPSHOT" &&
@@ -257,7 +275,8 @@ class CreatorViewModel(
         }
         val token = youTubeOAuth.currentAccessToken
         if (!token.isNullOrBlank()) {
-            viewModelScope.launch { syncLiveYouTubeChannel(token) }
+            val activeChannelId = currentProfile?.connectedChannelId?.takeIf { it.isNotBlank() }
+            viewModelScope.launch { syncLiveYouTubeChannel(token, preferredChannelId = activeChannelId) }
         } else {
             connectYouTubeOAuth(context)
         }
@@ -269,6 +288,8 @@ class CreatorViewModel(
             _actionMessage.value = "Reconnect YouTube OAuth 2.0 to switch channels."
             return
         }
+        // Clear previous channel's in-memory live videos/traffic before loading the new channel
+        _liveChannelData.value = null
         viewModelScope.launch {
             syncLiveYouTubeChannel(token, preferredChannelId = channelId)
         }
@@ -285,7 +306,8 @@ class CreatorViewModel(
                 youTubeRepo.listAuthorizedChannels(accessToken).onSuccess {
                     _availableChannels.value = it
                 }
-                val existingMetrics = (channelMetricsListState.value as? UiState.Success)?.data?.firstOrNull()
+                val existingMetrics = (channelMetricsListState.value as? UiState.Success)?.data
+                    ?.firstOrNull { it.channelId == live.channelId }
                 val metrics = ChannelMetrics(
                     userId = currentUserId,
                     channelId = live.channelId,
@@ -338,7 +360,8 @@ class CreatorViewModel(
             _youTubeSyncState.value = UiState.Loading
             val live = youTubeRepo.getDesignatedTestChannelSnapshot()
             _liveChannelData.value = live
-            val existingMetrics = (channelMetricsListState.value as? UiState.Success)?.data?.firstOrNull()
+            val existingMetrics = (channelMetricsListState.value as? UiState.Success)?.data
+                ?.firstOrNull { it.channelId == live.channelId }
             val metrics = ChannelMetrics(
                 userId = currentUserId,
                 channelId = live.channelId,
@@ -414,7 +437,7 @@ class CreatorViewModel(
             if (!checkAndRecordAiQuota()) return@launch
             _ideasState.value = UiState.Loading
             try {
-                val metrics = (channelMetricsListState.value as? UiState.Success)?.data?.firstOrNull()
+                val metrics = currentActiveMetrics()
                 val res = aiRepo.generateVideoIdeas(category, nicheFocus, metrics)
                 _ideasState.value = UiState.Success(res)
                 val summaryText = res.ideas.joinToString("\n\n") { "• ${it.title}\nHook: ${it.introHook}\n${it.description}" }
@@ -528,8 +551,9 @@ class CreatorViewModel(
             if (!checkAndRecordAiQuota()) return@launch
             _analystState.value = UiState.Loading
             try {
-                val metrics = (channelMetricsListState.value as? UiState.Success)?.data?.firstOrNull()
-                val videos = _liveChannelData.value?.videos.orEmpty()
+                val metrics = currentActiveMetrics()
+                val activeLive = _liveChannelData.value?.takeIf { it.channelId == metrics?.channelId }
+                val videos = activeLive?.videos.orEmpty()
                     .joinToString("\n") { "- ${it.title} (${if (it.isShort) "Short" else "Long"}, views=${it.viewCount ?: "N/A"}, madeForKids=${it.madeForKids})" }
                 aiRepo.streamChannelAnalysis(metrics, videos, category).collect { report ->
                     _analystState.value = UiState.Success(report)
@@ -752,7 +776,7 @@ class CreatorViewModel(
     // --- Monetization Settings ---
     fun updateMonetizationSettings(countryCode: String, programCode: String, yppStatus: String) {
         viewModelScope.launch {
-            val current = (channelMetricsListState.value as? UiState.Success)?.data?.firstOrNull()
+            val current = currentActiveMetrics()
                 ?: ChannelMetrics(
                     userId = currentUserId,
                     channelId = "unconnected_tracker",
@@ -803,7 +827,7 @@ class CreatorViewModel(
 
     fun createSampleMilestoneCheck() {
         viewModelScope.launch {
-            val metrics = (channelMetricsListState.value as? UiState.Success)?.data?.firstOrNull()
+            val metrics = currentActiveMetrics()
             val body = if (metrics != null) {
                 "${metrics.channelTitle}: ${metrics.subscribers} subscribers, ${metrics.watchHours365d ?: "N/A"} watch hours."
             } else {

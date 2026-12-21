@@ -154,7 +154,8 @@ interface YouTubeDataApi {
     suspend fun getMyChannels(
         @Header("Authorization") bearerToken: String,
         @Query("part") part: String = "snippet,statistics,contentDetails,status",
-        @Query("mine") mine: Boolean = true
+        @Query("mine") mine: Boolean = true,
+        @Query("maxResults") maxResults: Int = 50
     ): YtChannelListResponse
 
     @GET("youtube/v3/channels")
