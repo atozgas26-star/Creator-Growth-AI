@@ -3,10 +3,13 @@ package com.example.data.local
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 private val Context.creatorPrefsDataStore by preferencesDataStore(name = "creator_growth_prefs")
 
@@ -17,15 +20,23 @@ class LocalPreferencesRepository(private val context: Context) {
         val REMINDERS_ENABLED = booleanPreferencesKey("reminders_enabled")
     }
 
-    val themeModeFlow: Flow<String> = context.creatorPrefsDataStore.data.map { prefs ->
+    private val safePrefsData = context.creatorPrefsDataStore.data.catch { error ->
+        if (error is IOException) {
+            emit(emptyPreferences())
+        } else {
+            throw error
+        }
+    }
+
+    val themeModeFlow: Flow<String> = safePrefsData.map { prefs ->
         prefs[Keys.THEME_MODE] ?: "SYSTEM"
     }
 
-    val languageCodeFlow: Flow<String> = context.creatorPrefsDataStore.data.map { prefs ->
+    val languageCodeFlow: Flow<String> = safePrefsData.map { prefs ->
         prefs[Keys.LANGUAGE_CODE] ?: "en"
     }
 
-    val remindersEnabledFlow: Flow<Boolean> = context.creatorPrefsDataStore.data.map { prefs ->
+    val remindersEnabledFlow: Flow<Boolean> = safePrefsData.map { prefs ->
         prefs[Keys.REMINDERS_ENABLED] ?: true
     }
 

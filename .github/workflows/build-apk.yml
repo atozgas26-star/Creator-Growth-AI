@@ -242,6 +242,11 @@ jobs:
             echo "- **Build Type:** Debug APK (\`Creator-Growth-AI-debug.apk\`)" >> "$GITHUB_STEP_SUMMARY"
             echo "- **Note:** Configure \`RELEASE_KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\`, and \`KEY_ALIAS\` in GitHub Repository Secrets to build a signed Release APK." >> "$GITHUB_STEP_SUMMARY"
           fi
+          if [ -f "app/google-services.json" ]; then
+            echo "- **Firebase Config:** Included (\`app/google-services.json\`)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- **Firebase Config Warning:** \`app/google-services.json\` was NOT present in this build. Set \`GOOGLE_SERVICES_JSON_BASE64\` in GitHub Secrets (or commit \`app/google-services.json\`) to enable Firebase Auth & Firestore." >> "$GITHUB_STEP_SUMMARY"
+          fi
           echo "- **Artifact Name:** \`Creator-Growth-AI-APK\` (downloadable from the Artifacts section of this run)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish Direct APK to GitHub Releases

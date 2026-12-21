@@ -1,3 +1,6 @@
 <resources>
     <string name="app_name">Creator Growth AI</string>
+    <string name="firebase_config_missing_title">Firebase Setup Required</string>
+    <string name="firebase_config_missing_body">This APK was built without app/google-services.json, so Firebase Authentication and Cloud Firestore could not initialize. Add app/google-services.json (or set the GOOGLE_SERVICES_JSON_BASE64 GitHub Secret) and rebuild the APK to sign in.</string>
+    <string name="firebase_config_missing_retry">Retry Initialization</string>
 </resources>
