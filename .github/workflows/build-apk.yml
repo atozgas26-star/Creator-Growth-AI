@@ -130,38 +130,61 @@ jobs:
           set +x
           set -euo pipefail
 
-          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "::error::Missing required GitHub Actions secret GOOGLE_SERVICES_JSON_BASE64. Add your Base64-encoded app/google-services.json in GitHub Settings -> Secrets and variables -> Actions before building."
-            exit 1
-          fi
-
-          if ! printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '\r\n ' | base64 --decode > app/google-services.json 2>/dev/null; then
-            rm -f app/google-services.json
-            echo "::error::Failed to Base64-decode GOOGLE_SERVICES_JSON_BASE64 into app/google-services.json. Verify the secret contains valid Base64 data."
-            exit 1
-          fi
-
-          if [ ! -s "app/google-services.json" ]; then
-            rm -f app/google-services.json
-            echo "::error::Decoded app/google-services.json is missing or empty."
-            exit 1
-          fi
-
           python3 - <<'PY'
-          import json, os, sys
+          import base64, json, os, re, sys
 
           expected_pkg = os.environ["EXPECTED_PACKAGE_NAME"]
-          path = "app/google-services.json"
+          raw_secret = os.environ.get("GOOGLE_SERVICES_JSON_BASE64", "")
+          out_path = "app/google-services.json"
           placeholder_tokens = {
               "", "remixed-project-id", "your-project-id", "placeholder",
               "dummy", "example", "test-project", "change-me"
           }
 
+          cleaned = raw_secret.strip()
+          if not cleaned:
+              print(
+                  "::error::Missing required GitHub Actions secret GOOGLE_SERVICES_JSON_BASE64. "
+                  "Add your Base64-encoded app/google-services.json under GitHub Settings -> Secrets and variables -> Actions -> Repository secrets.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          # Strip accidental wrapping quotes or data URI prefix
+          if len(cleaned) >= 2 and cleaned[0] == cleaned[-1] and cleaned[0] in ("'", '"'):
+              cleaned = cleaned[1:-1].strip()
+          if cleaned.lower().startswith("data:") and ";base64," in cleaned.lower():
+              cleaned = cleaned.split(",", 1)[1].strip()
+
+          decoded_text = None
+          if cleaned.startswith("{"):
+              decoded_text = cleaned.lstrip("\ufeff")
+          else:
+              b64_compact = re.sub(r"\s+", "", cleaned)
+              b64_compact = b64_compact.replace("-", "+").replace("_", "/")
+              pad = (-len(b64_compact)) % 4
+              if pad:
+                  b64_compact += "=" * pad
+              try:
+                  raw_bytes = base64.b64decode(b64_compact, validate=True)
+                  decoded_text = raw_bytes.decode("utf-8-sig")
+              except Exception:
+                  print(
+                      f"::error::Failed to Base64-decode GOOGLE_SERVICES_JSON_BASE64 (secret length: {len(cleaned)} chars). "
+                      "Re-encode app/google-services.json with `base64 -w 0 app/google-services.json` (Linux), "
+                      "`base64 -i app/google-services.json | tr -d '\\n'` (macOS), or PowerShell `[Convert]::ToBase64String([IO.File]::ReadAllBytes('app\\google-services.json'))`.",
+                      file=sys.stderr,
+                  )
+                  sys.exit(1)
+
           try:
-              with open(path, "r", encoding="utf-8") as f:
-                  data = json.load(f)
-          except Exception:
-              print("::error::Decoded app/google-services.json is not valid JSON.", file=sys.stderr)
+              data = json.loads(decoded_text)
+          except Exception as exc:
+              print(
+                  f"::error::Decoded GOOGLE_SERVICES_JSON_BASE64 is not valid JSON ({exc.__class__.__name__}: line {getattr(exc, 'lineno', '?')}). "
+                  "Make sure you encoded the entire app/google-services.json file.",
+                  file=sys.stderr,
+              )
               sys.exit(1)
 
           if not isinstance(data, dict):
@@ -218,14 +241,27 @@ jobs:
               for c in (list(oauth_clients) + list(other_clients))
           )
           if not has_web_client:
-              print("::error::Matching Android client in app/google-services.json is missing a Web OAuth client (client_type 3) required for Google Sign-In.", file=sys.stderr)
+              print(
+                  "::error::Matching Android client in app/google-services.json is missing a Web OAuth client (client_type 3) required for Google Sign-In. "
+                  "Enable Google Sign-In in Firebase Authentication and re-download app/google-services.json.",
+                  file=sys.stderr,
+              )
               sys.exit(1)
 
           if not os.path.isfile("app/src/main/res/values/firebase_applet_config.xml"):
               print("::error::Missing app/src/main/res/values/firebase_applet_config.xml (required for Firestore database ID).", file=sys.stderr)
               sys.exit(1)
 
-          print(f"Firebase configuration validated successfully for applicationId '{expected_pkg}' (Google Sign-In Web OAuth client present).")
+          # Write clean UTF-8 (no BOM) google-services.json for the Google Services Gradle plugin
+          with open(out_path, "w", encoding="utf-8") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+
+          if not os.path.isfile(out_path) or os.path.getsize(out_path) == 0:
+              print("::error::Decoded app/google-services.json is missing or empty.", file=sys.stderr)
+              sys.exit(1)
+
+          print(f"Firebase configuration decoded and validated successfully for applicationId '{expected_pkg}' ({os.path.getsize(out_path)} bytes).")
           PY
 
       - name: Prepare debug keystore
